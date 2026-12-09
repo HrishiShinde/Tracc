@@ -14,6 +14,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.views.decorators.csrf import csrf_exempt
 from django.conf import settings
+from rest_framework_simplejwt.tokens import RefreshToken
 
 import csv
 import io
@@ -75,6 +76,48 @@ def login_view(request):
     
     return render(request, 'auth/login.html')
 
+# ---------- Login API ----------
+@csrf_exempt
+def login_api(request):
+    if request.method != "POST":
+        response = JsonResponse({"detail": "Method not allowed. Use POST."}, status=405)
+        response["Allow"] = "POST"
+        return response
+
+    if request.content_type != "application/json":
+        return JsonResponse({"detail": "Content-Type must be application/json."}, status=415)
+
+    try:
+        payload = json.loads(request.body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return JsonResponse({"detail": "Request body must be valid JSON."}, status=400)
+
+    if not isinstance(payload, dict):
+        return JsonResponse({"detail": "Request body must be a JSON object."}, status=400)
+
+    username = payload.get("username")
+    password = payload.get("password")
+    if not isinstance(username, str) or not username.strip() or not isinstance(password, str) or not password:
+        return JsonResponse({"detail": "Both username and password are required."}, status=400)
+
+    user = authenticate(request, username=username.strip(), password=password)
+    if user is None:
+        return JsonResponse({"detail": "Invalid username or password."}, status=401)
+
+    refresh = RefreshToken.for_user(user)
+    login(request, user)
+    response = JsonResponse({
+        "message": "Login successful.",
+        "access": str(refresh.access_token),
+        "refresh": str(refresh),
+        "user": {
+            "id": user.pk,
+            "username": user.get_username(),
+            "email": user.email,
+        },
+    })
+    response["Cache-Control"] = "no-store"
+    return response
 
 # ---------- Logout ----------
 def logout_view(request):
