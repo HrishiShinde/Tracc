@@ -1,5 +1,3 @@
-import uuid
-
 from django.conf import settings
 from django.db import models
 from django.db.models.functions import Now
@@ -14,7 +12,6 @@ class Intake(models.Model):
         ("snack", "Snack"),
     ]
 
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="intakes")
     created_at = models.DateTimeField(db_default=Now(), editable=False)
     logged_at = models.DateTimeField(default=timezone.now, db_default=Now())
@@ -25,7 +22,6 @@ class Intake(models.Model):
     total_protein = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
 
     class Meta:
-        db_table = "intakes"
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(meal_type__isnull=True) | models.Q(meal_type__in=["breakfast", "lunch", "dinner", "snack"]),
@@ -40,7 +36,6 @@ class Intake(models.Model):
 
 
 class IntakeItem(models.Model):
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     intake = models.ForeignKey(Intake, on_delete=models.CASCADE, related_name="items")
     food = models.TextField(null=True, blank=True)
     quantity = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
@@ -51,7 +46,6 @@ class IntakeItem(models.Model):
     created_at = models.DateTimeField(db_default=Now(), editable=False)
 
     class Meta:
-        db_table = "intake_items"
         indexes = [
             models.Index(fields=["intake"], name="intake_items_intake_id_idx"),
         ]
