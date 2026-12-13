@@ -3,7 +3,7 @@ from decimal import Decimal, InvalidOperation
 from django.db import transaction
 from rest_framework import serializers
 
-from .models import Intake, IntakeItem
+from .models import CalShalProfile, Intake, IntakeItem
 
 
 MAX_NUTRITION_VALUE = Decimal("999999999.999")
@@ -45,6 +45,9 @@ class IntakeItemReadSerializer(serializers.ModelSerializer):
     protein = serializers.DecimalField(
         max_digits=12, decimal_places=3, read_only=True, allow_null=True, coerce_to_string=False,
     )
+    carbs = serializers.DecimalField(max_digits=12, decimal_places=3, read_only=True, allow_null=True, coerce_to_string=False)
+    fat = serializers.DecimalField(max_digits=12, decimal_places=3, read_only=True, allow_null=True, coerce_to_string=False)
+    fiber = serializers.DecimalField(max_digits=12, decimal_places=3, read_only=True, allow_null=True, coerce_to_string=False)
     other_macros = serializers.JSONField(read_only=True, allow_null=True)
     created_at = serializers.DateTimeField(read_only=True)
 
@@ -52,7 +55,7 @@ class IntakeItemReadSerializer(serializers.ModelSerializer):
         model = IntakeItem
         fields = (
             "id", "food", "quantity", "unit", "calorie", "protein",
-            "other_macros", "created_at",
+            "carbs", "fat", "fiber", "other_macros", "created_at",
         )
 
 
@@ -69,14 +72,29 @@ class IntakeItemWriteSerializer(serializers.ModelSerializer):
     protein = serializers.DecimalField(
         max_digits=12, decimal_places=3, min_value=0, coerce_to_string=False,
     )
+    carbs = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=0, required=False, allow_null=True, coerce_to_string=False)
+    fat = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=0, required=False, allow_null=True, coerce_to_string=False)
+    fiber = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=0, required=False, allow_null=True, coerce_to_string=False)
     other_macros = serializers.JSONField(required=False, allow_null=True, default=dict)
 
     class Meta:
         model = IntakeItem
-        fields = ("food", "quantity", "unit", "calorie", "protein", "other_macros")
+        fields = ("food", "quantity", "unit", "calorie", "protein", "carbs", "fat", "fiber", "other_macros")
 
     def validate_other_macros(self, value):
         return validate_macros(value)
+
+    def validate(self, attrs):
+        extra = attrs.get("other_macros")
+        if isinstance(extra, dict):
+            extra = dict(extra)
+            for key, field in (("carbs", "carbs"), ("fat", "fat"), ("fiber", "fiber")):
+                if key in extra:
+                    if attrs.get(field) is None:
+                        attrs[field] = Decimal(str(extra[key]))
+                    extra.pop(key)
+            attrs["other_macros"] = extra
+        return attrs
 
 
 class IntakeReadSerializer(serializers.ModelSerializer):
@@ -169,11 +187,14 @@ class EstimateItemSerializer(serializers.Serializer):
     )
     unit = serializers.CharField(required=False, allow_blank=True, allow_null=True, default=None)
     calorie = serializers.DecimalField(
-        max_digits=12, decimal_places=3, min_value=0, coerce_to_string=False,
+        max_digits=12, decimal_places=3, min_value=0, required=False, allow_null=True, default=None, coerce_to_string=False,
     )
     protein = serializers.DecimalField(
-        max_digits=12, decimal_places=3, min_value=0, coerce_to_string=False,
+        max_digits=12, decimal_places=3, min_value=0, required=False, allow_null=True, default=None, coerce_to_string=False,
     )
+    carbs = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=0, required=False, allow_null=True, default=None, coerce_to_string=False)
+    fat = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=0, required=False, allow_null=True, default=None, coerce_to_string=False)
+    fiber = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=0, required=False, allow_null=True, default=None, coerce_to_string=False)
     other_macros = serializers.JSONField(required=False, allow_null=False, default=dict)
 
     def validate_other_macros(self, value):
@@ -183,3 +204,62 @@ class EstimateItemSerializer(serializers.Serializer):
 class EstimateOutputSerializer(serializers.Serializer):
     items = EstimateItemSerializer(many=True, allow_empty=False)
     estimation_notes = serializers.CharField(max_length=2000, allow_blank=False)
+
+
+class ProfileWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CalShalProfile
+        fields = ("calories_target", "protein_target", "carbs_target", "fat_target", "fiber_target", "goal", "goal_rate")
+        extra_kwargs = {field: {"required": False, "allow_null": True, "min_value": 0} for field in (
+            "calories_target", "protein_target", "carbs_target", "fat_target", "fiber_target", "goal_rate"
+        )}
+
+    def validate_goal_rate(self, value):
+        if value is not None and value > Decimal("0.5"):
+            raise serializers.ValidationError("Must not exceed 0.5 kg per week.")
+        return value
+
+    def validate(self, attrs):
+        goal = attrs.get("goal", getattr(self.instance, "goal", "maintain"))
+        rate = attrs.get("goal_rate", getattr(self.instance, "goal_rate", None))
+        if goal == "maintain" and "goal_rate" in attrs and rate is not None:
+            raise serializers.ValidationError({"goal_rate": "Must be null for maintain goal."})
+        if goal != "maintain" and rate is None and ("goal" in attrs or self.instance is None):
+            raise serializers.ValidationError({"goal_rate": "Required for lose or gain goal."})
+        return attrs
+
+    def update(self, instance, validated_data):
+        if validated_data.get("goal") == "maintain":
+            validated_data["goal_rate"] = None
+        return super().update(instance, validated_data)
+
+
+class CalShalProfileReadSerializer(serializers.ModelSerializer):
+    targets_configured = serializers.SerializerMethodField()
+
+    class Meta:
+        model = CalShalProfile
+        exclude = ("user",)
+
+    def get_targets_configured(self, obj):
+        return any(getattr(obj, f"{n}_target") is not None for n in ("calories", "protein", "carbs", "fat", "fiber"))
+
+
+class CalculationInputSerializer(serializers.Serializer):
+    goal = serializers.ChoiceField(choices=("lose", "maintain", "gain"), required=False, default="maintain")
+    goal_rate = serializers.DecimalField(max_digits=4, decimal_places=2, min_value=Decimal("0.01"), max_value=Decimal("0.5"), required=False, allow_null=True)
+
+    def validate(self, attrs):
+        if attrs["goal"] == "maintain" and attrs.get("goal_rate") is not None:
+            raise serializers.ValidationError({"goal_rate": "Must be null for maintain goal."})
+        if attrs["goal"] != "maintain" and attrs.get("goal_rate") is None:
+            raise serializers.ValidationError({"goal_rate": "Required for lose or gain goal."})
+        return attrs
+
+
+class StandaloneCalculationSerializer(CalculationInputSerializer):
+    age = serializers.IntegerField(min_value=18, max_value=100)
+    sex = serializers.ChoiceField(choices=("M", "F"))
+    height_cm = serializers.DecimalField(max_digits=5, decimal_places=2, min_value=Decimal("100"), max_value=Decimal("250"))
+    weight_kg = serializers.DecimalField(max_digits=6, decimal_places=2, min_value=Decimal("30"), max_value=Decimal("300"))
+    activity_level = serializers.ChoiceField(choices=("sedentary", "light", "moderate", "very_active", "extra_active"))

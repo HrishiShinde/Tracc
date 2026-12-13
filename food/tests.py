@@ -11,7 +11,8 @@ from requests import Timeout
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .models import Intake, IntakeItem
+from .models import CalShalProfile, Intake, IntakeItem
+from weight.models import Profile as TraccProfile, WeightLog
 
 
 User = get_user_model()
@@ -265,3 +266,70 @@ class FoodApiTests(TestCase):
         )
         self.assertEqual(response.status_code, 504)
         self.assertEqual(response.data["code"], "nutrition_provider_timeout")
+
+
+class CalShalApiTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="calshal", password="test-password-123")
+        self.client = APIClient()
+        token = RefreshToken.for_user(self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token.access_token}")
+
+    def test_profile_is_not_created_by_get_and_active_edits_preserve_recommendations(self):
+        response = self.client.get("/api/intakes/profile/")
+        self.assertEqual(response.data, {"configured": False, "profile": None})
+        self.assertFalse(CalShalProfile.objects.exists())
+        profile = CalShalProfile.objects.create(user=self.user, recommended_calories=1900)
+        response = self.client.put("/api/intakes/profile/", {"calories_target": 1800}, format="json")
+        self.assertEqual(response.status_code, 200)
+        profile.refresh_from_db()
+        self.assertEqual(profile.calories_target, Decimal("1800"))
+        self.assertEqual(profile.recommended_calories, Decimal("1900"))
+
+    def test_apply_recommended_copies_values_explicitly(self):
+        CalShalProfile.objects.create(user=self.user, recommended_calories=1900, recommended_protein=100, recommended_carbs=200, recommended_fat=60, recommended_fiber=28)
+        response = self.client.post("/api/intakes/profile/apply-recommended/", {}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["calories_target"], Decimal("1900.00"))
+
+    def test_standalone_calculation_is_not_persisted(self):
+        data = {"age": 30, "sex": "F", "height_cm": 165, "weight_kg": 65, "activity_level": "moderate", "goal": "maintain"}
+        response = self.client.post("/api/intakes/calculator/standalone/", data, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["calculation_method"], "mifflin_st_jeor_v1")
+        self.assertFalse(CalShalProfile.objects.exists())
+
+    def test_standalone_rejects_underage_input(self):
+        data = {"age": 17, "sex": "F", "height_cm": 165, "weight_kg": 65, "activity_level": "moderate", "goal": "maintain"}
+        self.assertEqual(self.client.post("/api/intakes/calculator/standalone/", data, format="json").status_code, 400)
+        self.assertFalse(CalShalProfile.objects.exists())
+
+    def test_personal_calculation_uses_tracc_measurements_and_only_updates_recommendations(self):
+        body = TraccProfile.objects.create(user=self.user, height_cm=165, dob=timezone.localdate().replace(year=timezone.localdate().year - 30), gender="F")
+        WeightLog.objects.create(profile=body, date=timezone.localdate(), weight=65)
+        response = self.client.post("/api/intakes/calculator/", {"goal": "maintain", "activity_level": "moderate"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        profile = CalShalProfile.objects.get(user=self.user)
+        self.assertIsNotNone(profile.recommended_calories)
+        self.assertIsNone(profile.calories_target)
+        self.assertFalse(response.data["active_targets_changed"])
+
+    def test_create_moves_primary_macro_values_out_of_other_macros(self):
+        payload = {"items": [{"food": "Meal", "calorie": 100, "protein": 5, "other_macros": {"carbs": 20, "fat": 3, "fiber": 4, "sodium": 50}}]}
+        response = self.client.post("/api/intakes/", payload, format="json")
+        self.assertEqual(response.status_code, 201)
+        item = IntakeItem.objects.get()
+        self.assertEqual(item.carbs, Decimal("20"))
+        self.assertEqual(item.fat, Decimal("3"))
+        self.assertEqual(item.fiber, Decimal("4"))
+        self.assertEqual(item.other_macros, {"sodium": 50.0})
+
+    def test_summary_uses_dedicated_macros_and_preserves_unknown_as_null(self):
+        day = timezone.localdate()
+        intake = Intake.objects.create(user=self.user, logged_at=timezone.now())
+        IntakeItem.objects.create(intake=intake, calorie=100, protein=5, fat=2, other_macros={"carbs": 99})
+        response = self.client.get(f"/api/intakes/summary/?start_date={day}&end_date={day}")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["logged_days"], 1)
+        self.assertEqual(response.data["total_calories"], Decimal("100"))
+        self.assertIsNone(response.data["total_carbs"])
