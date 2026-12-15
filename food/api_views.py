@@ -224,7 +224,8 @@ def personal_calculator(request):
     if activity not in ACTIVITY_MULTIPLIERS:
         raise ValidationError({"activity_level": "Required; Tracc does not store this value."})
 
-    result = _calculation_response({**data, "activity_level": activity, **serializer.validated_data})
+    calculation_data = {key: data[key] for key in ("age", "sex", "height_cm", "weight_kg" )}
+    result = _calculation_response({**calculation_data, "activity_level": activity, **serializer.validated_data})
     profile, _ = CalShalProfile.objects.get_or_create(user=request.user)
 
     for key, source in (("calories", "goal_calories"), ("protein", "protein"), ("carbs", "carbs"), ("fat", "fat"), ("fiber", "fiber")):

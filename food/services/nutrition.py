@@ -95,8 +95,8 @@ def daily_totals(user, start_date, end_date):
     qs = IntakeItem.objects.filter(intake__user=user, intake__logged_at__date__range=(start_date, end_date))
     rows = qs.values("intake__logged_at__date").order_by().annotate(
         item_count=Count("pk"),
-        calories=Sum("calorie"), protein=Sum("protein"), carbs=Sum("carbs"),
-        fat=Sum("fat"), fiber=Sum("fiber"),
+        calories_total=Sum("calorie"), protein_total=Sum("protein"), carbs_total=Sum("carbs"),
+        fat_total=Sum("fat"), fiber_total=Sum("fiber"),
         calorie_count=Count("calorie"), protein_count=Count("protein"), carbs_count=Count("carbs"),
         fat_count=Count("fat"), fiber_count=Count("fiber"),
     )
@@ -104,14 +104,12 @@ def daily_totals(user, start_date, end_date):
     item_totals = {}
     for row in rows:
         values = {}
-        for key in ("calories", "protein", "carbs", "fat", "fiber"):
-            values[key] = row[key] if row[f"{key.rstrip('s') if key != 'calories' else 'calorie'}_count"] == row["item_count"] else None
+        count_fields = {"calories": "calorie_count", "protein": "protein_count", "carbs": "carbs_count", "fat": "fat_count", "fiber": "fiber_count"}
+        for key, count_field in count_fields.items():
+            values[key] = row[f"{key}_total"] if row[count_field] == row["item_count"] else None
         item_totals[row["intake__logged_at__date"]] = values
 
     logged_dates = Intake.objects.filter(user=user, logged_at__date__range=(start_date, end_date)).values_list("logged_at__date", flat=True).distinct()
     empty = {k: None for k in ("calories", "protein", "carbs", "fat", "fiber")}
 
     return {day: item_totals.get(day, empty.copy()) for day in logged_dates}
-
-
-

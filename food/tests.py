@@ -290,7 +290,7 @@ class CalShalApiTests(TestCase):
         CalShalProfile.objects.create(user=self.user, recommended_calories=1900, recommended_protein=100, recommended_carbs=200, recommended_fat=60, recommended_fiber=28)
         response = self.client.post("/api/intakes/profile/apply-recommended/", {}, format="json")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["calories_target"], Decimal("1900.00"))
+        self.assertEqual(response.data["calories_target"], "1900.00")
 
     def test_standalone_calculation_is_not_persisted(self):
         data = {"age": 30, "sex": "F", "height_cm": 165, "weight_kg": 65, "activity_level": "moderate", "goal": "maintain"}
@@ -324,6 +324,13 @@ class CalShalApiTests(TestCase):
         self.assertEqual(item.fiber, Decimal("4"))
         self.assertEqual(item.other_macros, {"sodium": 50.0})
 
+    def test_diary_date_includes_daily_aggregates(self):
+        intake = Intake.objects.create(user=self.user, logged_at=timezone.now())
+        IntakeItem.objects.create(intake=intake, calorie=100, protein=5, carbs=20, fat=3, fiber=4)
+        response = self.client.get(f"/api/intakes/?date={timezone.localdate()}")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data[0]["daily_nutrition"]["totals"]["calories"], Decimal("100"))
+        self.assertEqual(response.data[0]["daily_nutrition"]["totals"]["carbs"], Decimal("20"))
     def test_summary_uses_dedicated_macros_and_preserves_unknown_as_null(self):
         day = timezone.localdate()
         intake = Intake.objects.create(user=self.user, logged_at=timezone.now())
