@@ -42,6 +42,9 @@ class IntakeItem(models.Model):
     unit = models.TextField(null=True, blank=True)
     calorie = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
     protein = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    carbs = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    fat = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    fiber = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
     other_macros = models.JSONField(null=True, blank=True)
     created_at = models.DateTimeField(db_default=Now(), editable=False)
 
@@ -49,3 +52,24 @@ class IntakeItem(models.Model):
         indexes = [
             models.Index(fields=["intake"], name="intake_items_intake_id_idx"),
         ]
+
+
+class CalShalProfile(models.Model):
+    GOAL_CHOICES = [("lose", "Lose"), ("maintain", "Maintain"), ("gain", "Gain")]
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="cal_shal_profile")
+    calories_target = models.DecimalField(max_digits=9, decimal_places=2, null=True, blank=True)
+    protein_target = models.DecimalField(max_digits=9, decimal_places=2, null=True, blank=True)
+    carbs_target = models.DecimalField(max_digits=9, decimal_places=2, null=True, blank=True)
+    fat_target = models.DecimalField(max_digits=9, decimal_places=2, null=True, blank=True)
+    fiber_target = models.DecimalField(max_digits=9, decimal_places=2, null=True, blank=True)
+    recommended_calories = models.DecimalField(max_digits=9, decimal_places=2, null=True, blank=True)
+    recommended_protein = models.DecimalField(max_digits=9, decimal_places=2, null=True, blank=True)
+    recommended_carbs = models.DecimalField(max_digits=9, decimal_places=2, null=True, blank=True)
+    recommended_fat = models.DecimalField(max_digits=9, decimal_places=2, null=True, blank=True)
+    recommended_fiber = models.DecimalField(max_digits=9, decimal_places=2, null=True, blank=True)
+    goal = models.CharField(max_length=10, choices=GOAL_CHOICES, default="maintain")
+    goal_rate = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True)
+    calculation_method = models.CharField(max_length=100, null=True, blank=True)
+    calculated_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)

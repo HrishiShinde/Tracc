@@ -46,7 +46,10 @@ SCHEMA = {
                     "quantity": {"type": "NUMBER", "nullable": True},
                     "unit": {"type": "STRING", "nullable": True},
                     "calorie": {"type": "NUMBER"},
-                    "protein": {"type": "NUMBER"},
+                    "protein": {"type": "NUMBER", "nullable": True},
+                    "carbs": {"type": "NUMBER", "nullable": True},
+                    "fat": {"type": "NUMBER", "nullable": True},
+                    "fiber": {"type": "NUMBER", "nullable": True},
                     "other_macros": {
                         "type": "OBJECT",
                         "properties": {
@@ -56,7 +59,7 @@ SCHEMA = {
                         },
                     },
                 },
-                "required": ["food", "calorie", "protein", "other_macros"],
+                "required": ["food", "other_macros"],
             },
         },
         "estimation_notes": {"type": "STRING"},
@@ -77,8 +80,7 @@ def estimate_nutrition(user_log):
     )
     prompt = (
         "Estimate nutrition for the foods in this meal description. Return only the requested JSON. "
-        "Identify each distinct food, estimate a sensible quantity and unit, and estimate calories "
-        "and protein per item. Add carbs, fat, and fiber in other_macros when reasonably estimable. "
+        "Identify each distinct food, estimate a sensible quantity and unit, and estimate calories, protein, carbs, fat, and fiber per item when reasonably estimable. Put only additional nutrients such as sugar and sodium in other_macros. "
         "For Indian homemade foods, use typical preparation assumptions and say when assumptions "
         "matter. Values are estimates, never exact. Avoid excessive decimal precision. If a quantity "
         "cannot reasonably be inferred, use null for quantity and unit. Do not add foods the user did "
