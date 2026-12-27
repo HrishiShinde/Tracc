@@ -290,7 +290,44 @@ class CalShalApiTests(TestCase):
         CalShalProfile.objects.create(user=self.user, recommended_calories=1900, recommended_protein=100, recommended_carbs=200, recommended_fat=60, recommended_fiber=28)
         response = self.client.post("/api/intakes/profile/apply-recommended/", {}, format="json")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["calories_target"], "1900.00")
+        self.assertEqual(response.data["calories_target"], 1900)
+
+    def test_apply_recommended_rounds_targets_and_preserves_recommendations(self):
+        profile = CalShalProfile.objects.create(user=self.user)
+        cases = [
+            (("1844.99", "100.49", "201.50", "59.50", "28.49"), ("1840", "100", "202", "60", "28")),
+            (("1845.00", "100.50", "201.49", "59.51", None), ("1850", "101", "201", "60", None)),
+        ]
+        nutrients = ("calories", "protein", "carbs", "fat", "fiber")
+        for recommendations, targets in cases:
+            with self.subTest(recommendations=recommendations):
+                original = {f"recommended_{key}": Decimal(value) if value is not None else None
+                            for key, value in zip(nutrients, recommendations)}
+                CalShalProfile.objects.filter(pk=profile.pk).update(**original)
+                response = self.client.post("/api/intakes/profile/apply-recommended/", {}, format="json")
+                self.assertEqual(response.status_code, 200)
+                profile.refresh_from_db()
+                for key, expected in zip(nutrients, targets):
+                    target = Decimal(expected) if expected is not None else None
+                    self.assertEqual(getattr(profile, f"{key}_target"), target)
+                    self.assertEqual(getattr(profile, f"recommended_{key}"), original[f"recommended_{key}"])
+                    self.assertEqual(response.data[f"{key}_target"], int(target) if target is not None else None)
+
+    def test_profile_returns_whole_nutrients_without_changing_stored_precision(self):
+        profile = CalShalProfile.objects.create(
+            user=self.user, calories_target=Decimal("1900.49"), recommended_fat=Decimal("61.50"),
+            goal="lose", goal_rate=Decimal("0.25"),
+        )
+        response = self.client.get("/api/intakes/profile/")
+        self.assertEqual(response.status_code, 200)
+        data = response.data["profile"]
+        self.assertEqual(data["calories_target"], 1900)
+        self.assertEqual(data["recommended_fat"], 62)
+        self.assertIsNone(data["protein_target"])
+        self.assertEqual(data["goal_rate"], "0.25")
+        profile.refresh_from_db()
+        self.assertEqual(profile.calories_target, Decimal("1900.49"))
+        self.assertEqual(profile.recommended_fat, Decimal("61.50"))
 
     def test_standalone_calculation_is_not_persisted(self):
         data = {"age": 30, "sex": "F", "height_cm": 165, "weight_kg": 65, "activity_level": "moderate", "goal": "maintain"}

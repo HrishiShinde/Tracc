@@ -1,4 +1,4 @@
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from django.db import transaction
 from rest_framework import serializers
@@ -240,6 +240,15 @@ class CalShalProfileReadSerializer(serializers.ModelSerializer):
     class Meta:
         model = CalShalProfile
         exclude = ("user",)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        for nutrient in ("calories", "protein", "carbs", "fat", "fiber"):
+            for prefix, suffix in (("", "_target"), ("recommended_", "")):
+                field = f"{prefix}{nutrient}{suffix}"
+                value = getattr(instance, field)
+                data[field] = int(Decimal(str(value)).to_integral_value(rounding=ROUND_HALF_UP)) if value is not None else None
+        return data
 
     def get_targets_configured(self, obj):
         return any(getattr(obj, f"{n}_target") is not None for n in ("calories", "protein", "carbs", "fat", "fiber"))

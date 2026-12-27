@@ -1,5 +1,5 @@
 from datetime import timedelta
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from django.http import Http404
 from django.utils import timezone
@@ -194,7 +194,13 @@ def apply_recommended(request):
         raise ValidationError({"detail": "No personal calculator recommendations are available to apply."})
 
     for nutrient in ("calories", "protein", "carbs", "fat", "fiber"):
-        setattr(profile, f"{nutrient}_target", getattr(profile, f"recommended_{nutrient}"))
+        value = getattr(profile, f"recommended_{nutrient}")
+        if value is not None:
+            if nutrient == "calories":
+                value = (value / Decimal("10")).quantize(Decimal("1"), rounding=ROUND_HALF_UP) * Decimal("10")
+            else:
+                value = value.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+        setattr(profile, f"{nutrient}_target", value)
 
     profile.save(update_fields=[f"{n}_target" for n in ("calories", "protein", "carbs", "fat", "fiber")] + ["updated_at"])
     return Response(CalShalProfileReadSerializer(profile).data)
